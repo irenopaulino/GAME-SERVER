@@ -1,0 +1,38 @@
+name: Validate Ronin Fury candidate without publishing
+on:
+  push:
+    branches: [main]
+    paths: [validate/ronin-fury.txt, .github/workflows/validate-ronin.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: control
+          persist-credentials: false
+      - id: revision
+        run: |
+          set -euo pipefail
+          sha="$(tr -d '[:space:]' < control/validate/ronin-fury.txt)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          repository: irenopaulino/Samurai-beat-em-up
+          ref: ${{ steps.revision.outputs.sha }}
+          token: ${{ secrets.RONIN_SOURCE_READ }}
+          path: source
+          persist-credentials: false
+      - name: Compile and smoke test candidate (no deployment)
+        working-directory: source
+        run: bash ../control/tools/build-ronin-web.sh
+      - name: Confirm exact source revision
+        working-directory: source
+        env:
+          SHA: ${{ steps.revision.outputs.sha }}
+        run: test "$(cat build/web/build-commit.txt)" = "$SHA"
