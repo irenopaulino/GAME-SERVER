@@ -25,28 +25,16 @@ jobs:
         with:
           path: control
           persist-credentials: false
-      - name: Resolve pinned source and verify authorization
+      - name: Fetch public source and validate pinned test revision
         id: revision
-        env:
-          SOURCE_TOKEN: ${{ secrets.CHARLIE_SOURCE_READ }}
         run: |
           set -euo pipefail
           sha="$(tr -d '[:space:]' < control/publish/charlie-had-school/commit.txt)"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          if [ -z "$SOURCE_TOKEN" ]; then
-            echo "::error::Missing CHARLIE_SOURCE_READ (fine-grained Contents: read-only for CHARLIE-HAD-SCHOOL)."
-            exit 1
-          fi
-          api=https://api.github.com/repos/irenopaulino/CHARLIE-HAD-SCHOOL
-          curl -fsS -H "Authorization: Bearer $SOURCE_TOKEN" -H 'Accept: application/vnd.github+json' "$api/compare/$sha...test" | jq -e '.status == "ahead" or .status == "identical"' >/dev/null
+          GIT_TERMINAL_PROMPT=0 git clone --single-branch --branch test --no-tags https://github.com/irenopaulino/CHARLIE-HAD-SCHOOL.git source
+          git -C source merge-base --is-ancestor "$sha" HEAD
+          git -C source checkout --detach "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v6
-        with:
-          repository: irenopaulino/CHARLIE-HAD-SCHOOL
-          ref: ${{ steps.revision.outputs.sha }}
-          token: ${{ secrets.CHARLIE_SOURCE_READ }}
-          persist-credentials: false
-          path: source
       - name: Install exact Godot engine and single-threaded Web template
         run: |
           set -euo pipefail
