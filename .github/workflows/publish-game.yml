@@ -1,0 +1,130 @@
+name: Publish playable game
+on:
+  workflow_dispatch:
+    inputs:
+      game:
+        description: Game to update
+        required: true
+        type: choice
+        options: [ronin-fury]
+        default: ronin-fury
+  push:
+    branches: [main]
+    paths: [publish/ronin-fury.txt]
+permissions:
+  contents: read
+concurrency:
+  group: game-server-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select trusted source
+        id: source
+        env:
+          GAME: ${{ inputs.game || 'ronin-fury' }}
+        run: |
+          set -euo pipefail
+          case "$GAME" in
+            ronin-fury) repo=irenopaulino/Samurai-beat-em-up ;;
+            *) exit 1 ;;
+          esac
+          sha="$(tr -d '[:space:]' < "publish/$GAME.txt")"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "game=$GAME" >> "$GITHUB_OUTPUT"
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Fetch private game
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.source.outputs.repo }}
+          ref: ${{ steps.source.outputs.sha }}
+          token: ${{ secrets.RONIN_SOURCE_READ }}
+          persist-credentials: false
+          path: source
+      - name: Compile and validate
+        working-directory: source
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ steps.source.outputs.sha }}
+          GAME: ${{ steps.source.outputs.game }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VERCEL_GIT_COMMIT_SHA"
+          bash tools/web_build_vercel.sh
+          test "$(cat build/web/build-commit.txt)" = "$VERCEL_GIT_COMMIT_SHA"
+          mkdir -p "../output/$GAME"
+          cp -a build/web/. "../output/$GAME/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playable-game
+          path: output/
+          retention-days: 1
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-game
+          path: output
+      - name: Restore current site
+        working-directory: control
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null; then
+            git fetch origin gh-pages
+            git worktree add --detach ../site FETCH_HEAD
+          else
+            git worktree add --detach ../site HEAD
+            cd ../site
+            git switch --orphan gh-pages
+            git clean -fdx
+          fi
+      - name: Replace just the selected game
+        env:
+          GAME: ${{ inputs.game || 'ronin-fury' }}
+        run: |
+          set -euo pipefail
+          case "$GAME" in ronin-fury) ;; *) exit 1 ;; esac
+          test -s "output/$GAME/index.html"
+          test -s "output/$GAME/index.wasm"
+          test -s "output/$GAME/index.pck"
+          rm -rf "site/$GAME"
+          cp -a "output/$GAME" "site/$GAME"
+          cp control/site/index.html site/index.html
+          touch site/.nojekyll
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - name: Deploy verified site
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Preserve last published snapshot
+        working-directory: site
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Published tested game [skip ci]"
+            git push origin HEAD:gh-pages
+          fi
