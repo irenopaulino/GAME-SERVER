@@ -58,6 +58,19 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           grep -F 'PackedStringArray("4.5", "GL Compatibility")' project.godot
           grep -Fx 'variant/thread_support=false' export_presets.cfg
+          # Godot 4.5 Web silently rejects missing VRAM import formats.
+          # Change only the disposable build checkout, not the game repository.
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          p = Path("project.godot")
+          s = p.read_text()
+          assert s.count("[rendering]") == 1
+          for key in ("textures/vram_compression/import_etc2_astc", "textures/vram_compression/import_s3tc_bptc"):
+              s = re.sub(r"(?m)^" + re.escape(key) + r"=.*\n?", "", s)
+              s = s.replace("[rendering]\n", "[rendering]\n" + key + "=true\n", 1)
+          p.write_text(s)
+          PY
           g=Godot_v4.5-stable_linux.x86_64
           "$g" --headless --path . --editor --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -E 'ERROR:|Parse Error:' "$RUNNER_TEMP/import.log"; then exit 1; fi
