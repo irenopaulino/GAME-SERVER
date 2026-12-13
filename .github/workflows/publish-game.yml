@@ -79,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$VERCEL_GIT_COMMIT_SHA"
-          bash tools/web_build_vercel.sh
+          bash ../control/tools/build-ronin-web.sh
           test "$(cat build/web/build-commit.txt)" = "$VERCEL_GIT_COMMIT_SHA"
           test -s build/web/index.html
           test -s build/web/index.wasm
