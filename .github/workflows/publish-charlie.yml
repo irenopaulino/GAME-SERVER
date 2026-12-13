@@ -87,7 +87,15 @@ jobs:
         run: |
           set -euo pipefail
           npm install --prefix control/tools --no-save --no-package-lock playwright@1.56.1
-          control/tools/node_modules/.bin/playwright install --with-deps chromium
+          # The standard runner already includes Chromium runtime libraries.
+          # Download browsers first; use Ubuntu packages only if dependencies are missing.
+          control/tools/node_modules/.bin/playwright install chromium
+          if ! (cd control/tools && node -e "require('playwright').chromium.launch().then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"); then
+            # Ignore unrelated third-party package feeds, not signature checks.
+            sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+            sudo bash -c 'for f in /etc/apt/sources.list.d/*; do if [ -f "$f" ] && grep -q "packages.microsoft.com" "$f"; then mv "$f" "$f.disabled"; fi; done'
+            control/tools/node_modules/.bin/playwright install-deps chromium
+          fi
           python3 -m http.server 8080 --bind 127.0.0.1 --directory source/build/web > "$RUNNER_TEMP/web.log" 2>&1 &
           for i in {1..30}; do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
           node control/tools/charlie-web-smoke.cjs http://127.0.0.1:8080/ "${{ steps.revision.outputs.sha }}"
@@ -177,6 +185,14 @@ jobs:
           done
           test "$got" = "$SOURCE_SHA"
           npm install --prefix control/tools --no-save --no-package-lock playwright@1.56.1
-          control/tools/node_modules/.bin/playwright install --with-deps chromium
+          # The standard runner already includes Chromium runtime libraries.
+          # Download browsers first; use Ubuntu packages only if dependencies are missing.
+          control/tools/node_modules/.bin/playwright install chromium
+          if ! (cd control/tools && node -e "require('playwright').chromium.launch().then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"); then
+            # Ignore unrelated third-party package feeds, not signature checks.
+            sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+            sudo bash -c 'for f in /etc/apt/sources.list.d/*; do if [ -f "$f" ] && grep -q "packages.microsoft.com" "$f"; then mv "$f" "$f.disabled"; fi; done'
+            control/tools/node_modules/.bin/playwright install-deps chromium
+          fi
           node control/tools/charlie-web-smoke.cjs "$url" "$SOURCE_SHA"
           printf '### Charlie Had School\nCommit: %s\n\nPlayable: %s\n' "$SOURCE_SHA" "$url" >> "$GITHUB_STEP_SUMMARY"
