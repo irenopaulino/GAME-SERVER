@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Select trusted source
@@ -39,8 +39,16 @@ jobs:
           echo "game=$GAME" >> "$GITHUB_OUTPUT"
           echo "repo=$repo" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check private repository authorization
+        env:
+          SOURCE_TOKEN: ${{ secrets.RONIN_SOURCE_READ }}
+        run: |
+          if [ -z "$SOURCE_TOKEN" ]; then
+            echo "::error::Configure the RONIN_SOURCE_READ Actions secret in GAME-SERVER (fine-grained token, private game Contents read-only)."
+            exit 1
+          fi
       - name: Fetch private game
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: ${{ steps.source.outputs.repo }}
           ref: ${{ steps.source.outputs.sha }}
@@ -59,7 +67,7 @@ jobs:
           test "$(cat build/web/build-commit.txt)" = "$VERCEL_GIT_COMMIT_SHA"
           mkdir -p "../output/$GAME"
           cp -a build/web/. "../output/$GAME/"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: playable-game
           path: output/
@@ -77,11 +85,11 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           path: control
           persist-credentials: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: playable-game
           path: output
@@ -111,12 +119,13 @@ jobs:
           cp -a "output/$GAME" "site/$GAME"
           cp control/site/index.html site/index.html
           touch site/.nojekyll
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          include-hidden-files: true
       - name: Deploy verified site
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
       - name: Preserve last published snapshot
         working-directory: site
         run: |
