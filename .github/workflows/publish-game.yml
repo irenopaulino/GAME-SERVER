@@ -17,17 +17,16 @@ concurrency:
   group: game-server-pages
   cancel-in-progress: false
 jobs:
-  build-and-publish:
+  build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      contents: read
+    outputs:
+      artifact: ${{ steps.package.outputs.name }}
+      game: ${{ steps.source.outputs.game }}
+      sha: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -123,15 +122,56 @@ jobs:
             echo "::error::Unexpected raw project files in output."
             exit 1
           fi
+      - name: Identify this build attempt
+        id: package
+        run: echo "name=pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Upload only mandatory Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
+          name: ${{ steps.package.outputs.name }}
           path: site
           retention-days: 1
           include-hidden-files: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+      actions: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: control
+          persist-credentials: false
+      - name: Retrieve the exact validated Pages package
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: package
+      - name: Validate selected game revision before deployment
+        env:
+          GAME: ${{ needs.build.outputs.game }}
+          SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p site
+          tar -xf package/artifact.tar -C site
+          test "$(cat "site/$GAME/build-commit.txt")" = "$SHA"
+          test -s "site/$GAME/index.html"
+          test -s "site/$GAME/index.pck"
+          test -s "site/$GAME/index.wasm"
       - name: Deploy verified site
         id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
       - name: Preserve published snapshot for next game update
         env:
           GH_TOKEN: ${{ github.token }}
