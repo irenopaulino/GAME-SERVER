@@ -15,3 +15,6 @@ URL prevista: https://irenopaulino.github.io/GAME-SERVER/ronin-fury/
 Adicionar novos jogos: cadastrar slug, repositório, secret de leitura restrito, preset de exportação, arquivo publish/<slug>.txt e link no índice; manter a atualização serializada. Apenas builds e índice em gh-pages. Não coloque tokens ou código privado no repositório público. O pack Web pode ser inspecionado por terceiros.
 
 GitHub Pages e Actions têm limites de uso; os runners padrão públicos são gratuitos, mas armazenamento, tráfego e políticas de uso continuam aplicáveis.
+
+## Armazenamento e acesso
+Compilação e publicação usam um único runner público. Não existe ZIP intermediário nem artefato de build extra; o único artefato é o exigido pelo Pages, com retenção de um dia. O site contém apenas a versão vigente de cada jogo. O snapshot gh-pages preserva os outros jogos; seu histórico Git pode crescer com atualizações. Robots/noindex reduzem descoberta, mas NÃO são controle de acesso: a versão Web e os assets do pack são públicos e inspecionáveis. Não publicar código bruto, credenciais ou dados privados.
