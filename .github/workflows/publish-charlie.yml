@@ -46,7 +46,9 @@ jobs:
           echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
           curl -fL --retry 3 "$base/Godot_v${v}_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
           mkdir -p "$HOME/.local/share/godot/export_templates/4.5.stable"
-          unzip -jo "$RUNNER_TEMP/templates.tpz" 'templates/web_nothreads_release.zip' -d "$HOME/.local/share/godot/export_templates/4.5.stable"
+          unzip -jo "$RUNNER_TEMP/templates.tpz" 'templates/web_nothreads_release.zip' 'templates/web_nothreads_debug.zip' -d "$HOME/.local/share/godot/export_templates/4.5.stable"
+          test -s "$HOME/.local/share/godot/export_templates/4.5.stable/web_nothreads_debug.zip"
+          test -s "$HOME/.local/share/godot/export_templates/4.5.stable/web_nothreads_release.zip"
       - name: Import, regressions and release export
         working-directory: source
         env:
