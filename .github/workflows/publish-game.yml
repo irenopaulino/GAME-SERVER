@@ -136,7 +136,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     permissions:
       contents: write
       pages: write
@@ -167,13 +167,7 @@ jobs:
           test -s "site/$GAME/index.html"
           test -s "site/$GAME/index.pck"
           test -s "site/$GAME/index.wasm"
-      - name: Deploy verified site
-        id: deployment
-        uses: actions/deploy-pages@v5
-        with:
-          artifact_name: ${{ needs.build.outputs.artifact }}
-          timeout: 1800000
-      - name: Preserve published snapshot for next game update
+      - name: Preserve validated site before attempting deployment
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -191,6 +185,11 @@ jobs:
           git -C snapshot config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C snapshot add -A
           if ! git -C snapshot diff --cached --quiet; then
-            git -C snapshot commit -m "Published verified game [skip ci]"
+            git -C snapshot commit -m "Stage validated game for Pages [skip ci]"
             git -C snapshot push origin HEAD:gh-pages
           fi
+      - name: Deploy verified site
+        id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
