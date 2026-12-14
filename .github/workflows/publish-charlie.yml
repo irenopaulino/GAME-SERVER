@@ -80,11 +80,22 @@ jobs:
           "$g" --headless --path . --editor --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -E 'ERROR:|Parse Error:' "$RUNNER_TEMP/import.log"; then exit 1; fi
           tests=(smoke phase_smoke phase_integration sector_integration display_smoke combat_smoke)
-          if [ "$SOURCE_BRANCH" = game-development ]; then tests+=(opening_integration product_integration); fi
+          if [ "$SOURCE_BRANCH" = game-development ]; then
+            tests+=(opening_integration product_integration)
+          else
+            for t in opening_integration product_integration; do
+              if [ -f "tests/$t.gd" ]; then tests+=("$t"); fi
+            done
+          fi
+          if [ -f tests/inocencia_integration.gd ]; then tests+=(inocencia_integration); fi
           for t in "${tests[@]}"; do
             timeout 90 "$g" --headless --path . --script "res://tests/$t.gd" 2>&1 | tee "$RUNNER_TEMP/$t.log"
             if grep -E 'ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "$RUNNER_TEMP/$t.log"; then exit 1; fi
           done
+          if [ -f tests/inocencia_traversal.gd ]; then
+            timeout 240 "$g" --headless --path . --script res://tests/inocencia_traversal.gd 2>&1 | tee "$RUNNER_TEMP/inocencia_traversal.log"
+            if grep -E 'ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "$RUNNER_TEMP/inocencia_traversal.log"; then exit 1; fi
+          fi
           mkdir -p build/web
           "$g" --headless --path . --export-release Web build/web/index.html 2>&1 | tee "$RUNNER_TEMP/export.log"
           if grep -E 'ERROR:|Parse Error:|Export failed' "$RUNNER_TEMP/export.log"; then exit 1; fi
