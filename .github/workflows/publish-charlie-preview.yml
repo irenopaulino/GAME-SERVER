@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - publish/charlie-preview/commit.txt
+      - publish/charlie-preview/branch.txt
       - .github/workflows/publish-charlie-preview.yml
 permissions:
   contents: read
@@ -30,8 +31,8 @@ jobs:
           set -euo pipefail
           sha="$(tr -d '[:space:]' < control/publish/charlie-preview/commit.txt)"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          branch=game-development
-          case "$branch" in test|game-development) ;; *) echo "Invalid source branch"; exit 1;; esac
+          branch="$(tr -d '[:space:]' < control/publish/charlie-preview/branch.txt)"
+          case "$branch" in main|test|game-development) ;; *) echo "Invalid source branch"; exit 1;; esac
           GIT_TERMINAL_PROMPT=0 git clone --single-branch --branch "$branch" --no-tags https://github.com/irenopaulino/CHARLIE-HAD-SCHOOL.git source
           git -C source merge-base --is-ancestor "$sha" HEAD
           git -C source checkout --detach "$sha"
