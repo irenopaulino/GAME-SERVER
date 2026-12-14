@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - publish/charlie-had-school/commit.txt
+      - publish/charlie-had-school/branch.txt
       - .github/workflows/publish-charlie.yml
       - tools/charlie-web-smoke.cjs
 permissions:
@@ -25,16 +26,19 @@ jobs:
         with:
           path: control
           persist-credentials: false
-      - name: Fetch public source and validate pinned test revision
+      - name: Fetch public source and validate pinned production revision
         id: revision
         run: |
           set -euo pipefail
           sha="$(tr -d '[:space:]' < control/publish/charlie-had-school/commit.txt)"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          GIT_TERMINAL_PROMPT=0 git clone --single-branch --branch test --no-tags https://github.com/irenopaulino/CHARLIE-HAD-SCHOOL.git source
+          branch="$(tr -d '[:space:]' < control/publish/charlie-had-school/branch.txt)"
+          case "$branch" in test|game-development) ;; *) echo "Invalid source branch"; exit 1;; esac
+          GIT_TERMINAL_PROMPT=0 git clone --single-branch --branch "$branch" --no-tags https://github.com/irenopaulino/CHARLIE-HAD-SCHOOL.git source
           git -C source merge-base --is-ancestor "$sha" HEAD
           git -C source checkout --detach "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
       - name: Install exact Godot engine and single-threaded Web template
         run: |
           set -euo pipefail
@@ -53,6 +57,7 @@ jobs:
         working-directory: source
         env:
           SOURCE_SHA: ${{ steps.revision.outputs.sha }}
+          SOURCE_BRANCH: ${{ steps.revision.outputs.branch }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
@@ -74,7 +79,9 @@ jobs:
           g=Godot_v4.5-stable_linux.x86_64
           "$g" --headless --path . --editor --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -E 'ERROR:|Parse Error:' "$RUNNER_TEMP/import.log"; then exit 1; fi
-          for t in smoke phase_smoke phase_integration sector_integration display_smoke combat_smoke; do
+          tests=(smoke phase_smoke phase_integration sector_integration display_smoke combat_smoke)
+          if [ "$SOURCE_BRANCH" = game-development ]; then tests+=(opening_integration product_integration); fi
+          for t in "${tests[@]}"; do
             timeout 90 "$g" --headless --path . --script "res://tests/$t.gd" 2>&1 | tee "$RUNNER_TEMP/$t.log"
             if grep -E 'ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "$RUNNER_TEMP/$t.log"; then exit 1; fi
           done
