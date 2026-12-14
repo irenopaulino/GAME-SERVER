@@ -1,0 +1,198 @@
+name: Publish Charlie Had School preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - publish/charlie-preview/commit.txt
+      - .github/workflows/publish-charlie-preview.yml
+permissions:
+  contents: read
+concurrency:
+  group: game-server-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      sha: ${{ steps.revision.outputs.sha }}
+      artifact: ${{ steps.package.outputs.name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: control
+          persist-credentials: false
+      - name: Fetch public source and validate pinned production revision
+        id: revision
+        run: |
+          set -euo pipefail
+          sha="$(tr -d '[:space:]' < control/publish/charlie-preview/commit.txt)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          branch=game-development
+          case "$branch" in test|game-development) ;; *) echo "Invalid source branch"; exit 1;; esac
+          GIT_TERMINAL_PROMPT=0 git clone --single-branch --branch "$branch" --no-tags https://github.com/irenopaulino/CHARLIE-HAD-SCHOOL.git source
+          git -C source merge-base --is-ancestor "$sha" HEAD
+          git -C source checkout --detach "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      - name: Install exact Godot engine and single-threaded Web template
+        run: |
+          set -euo pipefail
+          v=4.5-stable
+          base="https://github.com/godotengine/godot-builds/releases/download/$v"
+          curl -fL --retry 3 "$base/Godot_v${v}_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot/Godot_v${v}_linux.x86_64"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          curl -fL --retry 3 "$base/Godot_v${v}_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.5.stable"
+          unzip -jo "$RUNNER_TEMP/templates.tpz" 'templates/web_nothreads_release.zip' 'templates/web_nothreads_debug.zip' -d "$HOME/.local/share/godot/export_templates/4.5.stable"
+          test -s "$HOME/.local/share/godot/export_templates/4.5.stable/web_nothreads_debug.zip"
+          test -s "$HOME/.local/share/godot/export_templates/4.5.stable/web_nothreads_release.zip"
+      - name: Import and release export (experimental preview)
+        working-directory: source
+        env:
+          SOURCE_SHA: ${{ steps.revision.outputs.sha }}
+          SOURCE_BRANCH: ${{ steps.revision.outputs.branch }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          grep -F 'PackedStringArray("4.5", "GL Compatibility")' project.godot
+          grep -Fx 'variant/thread_support=false' export_presets.cfg
+          # Godot 4.5 Web silently rejects missing VRAM import formats.
+          # Change only the disposable build checkout, not the game repository.
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          p = Path("project.godot")
+          s = p.read_text()
+          assert s.count("[rendering]") == 1
+          for key in ("textures/vram_compression/import_etc2_astc", "textures/vram_compression/import_s3tc_bptc"):
+              s = re.sub(r"(?m)^" + re.escape(key) + r"=.*\n?", "", s)
+              s = s.replace("[rendering]\n", "[rendering]\n" + key + "=true\n", 1)
+          p.write_text(s)
+          PY
+          g=Godot_v4.5-stable_linux.x86_64
+          "$g" --headless --path . --editor --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          if grep -E 'ERROR:|Parse Error:' "$RUNNER_TEMP/import.log"; then exit 1; fi
+          echo "::warning::Experimental preview only: full campaign regressions are not a publishing gate here. The validated public build is preserved."
+          mkdir -p build/web
+          "$g" --headless --path . --export-release Web build/web/index.html 2>&1 | tee "$RUNNER_TEMP/export.log"
+          if grep -E 'ERROR:|Parse Error:|Export failed' "$RUNNER_TEMP/export.log"; then exit 1; fi
+          for f in index.html index.js index.wasm index.pck; do test -s "build/web/$f"; done
+          printf '%s\n' "$SOURCE_SHA" > build/web/build-commit.txt
+      - name: Start actual Web build and test desktop/mobile browser profiles
+        run: |
+          set -euo pipefail
+          npm install --prefix control/tools --no-save --no-package-lock playwright@1.56.1
+          # The standard runner already includes Chromium runtime libraries.
+          # Download browsers first; use Ubuntu packages only if dependencies are missing.
+          control/tools/node_modules/.bin/playwright install chromium
+          if ! (cd control/tools && node -e "require('playwright').chromium.launch().then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"); then
+            # Ignore unrelated third-party package feeds, not signature checks.
+            sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+            sudo bash -c 'for f in /etc/apt/sources.list.d/*; do if [ -f "$f" ] && grep -q "packages.microsoft.com" "$f"; then mv "$f" "$f.disabled"; fi; done'
+            control/tools/node_modules/.bin/playwright install-deps chromium
+          fi
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory source/build/web > "$RUNNER_TEMP/web.log" 2>&1 &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
+          node control/tools/charlie-web-smoke.cjs http://127.0.0.1:8080/ "${{ steps.revision.outputs.sha }}"
+      - name: Restore shared site and replace only Charlie
+        run: |
+          set -euo pipefail
+          mkdir site
+          git -C control fetch --depth=1 origin gh-pages
+          git -C control archive FETCH_HEAD | tar -x -C site
+          rm -rf site/charlie-preview
+          mkdir site/charlie-preview
+          cp -a source/build/web/. site/charlie-preview/
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("site/charlie-preview/index.html")
+          s = p.read_text()
+          p.write_text(s.replace("<head>", '<head><meta name="robots" content="noindex, nofollow, noarchive">', 1))
+          PY
+          test -f site/.nojekyll
+          if find site/charlie-preview -name .git -o -name '*.gd' -o -name project.godot | grep -q .; then exit 1; fi
+      - name: Identify Pages package
+        id: package
+        run: echo "name=pages-charlie-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: site
+          retention-days: 1
+          include-hidden-files: true
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+      actions: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: package
+      - name: Verify package and preserve shared snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mkdir site
+          tar -xf package/artifact.tar -C site
+          test "$(cat site/charlie-preview/build-commit.txt)" = "$SOURCE_SHA"
+          for f in index.html index.js index.wasm index.pck; do test -s "site/charlie-preview/$f"; done
+          gh auth setup-git
+          git -C control fetch origin gh-pages
+          git -C control worktree add --detach "$PWD/snapshot" FETCH_HEAD
+          diff -qr --exclude=charlie-preview --exclude=.git snapshot site
+          rsync -a --delete site/charlie-preview/ snapshot/charlie-preview/
+          git -C snapshot config user.name "github-actions[bot]"
+          git -C snapshot config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C snapshot add -- charlie-preview
+          if ! git -C snapshot diff --cached --quiet; then
+            git -C snapshot commit -m "Publish Charlie preview $SOURCE_SHA [skip ci]"
+            git -C snapshot push origin HEAD:gh-pages
+          fi
+      - uses: actions/deploy-pages@v5
+        id: deployment
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
+      - name: Verify public build revision and actual browser startup
+        env:
+          SOURCE_SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          url=https://irenopaulino.github.io/GAME-SERVER/charlie-preview/
+          for i in {1..30}; do
+            got="$(curl -fsS "${url}build-commit.txt?run=$GITHUB_RUN_ID" || true)"
+            [ "$got" = "$SOURCE_SHA" ] && break
+            sleep 5
+          done
+          test "$got" = "$SOURCE_SHA"
+          npm install --prefix control/tools --no-save --no-package-lock playwright@1.56.1
+          # The standard runner already includes Chromium runtime libraries.
+          # Download browsers first; use Ubuntu packages only if dependencies are missing.
+          control/tools/node_modules/.bin/playwright install chromium
+          if ! (cd control/tools && node -e "require('playwright').chromium.launch().then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"); then
+            # Ignore unrelated third-party package feeds, not signature checks.
+            sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+            sudo bash -c 'for f in /etc/apt/sources.list.d/*; do if [ -f "$f" ] && grep -q "packages.microsoft.com" "$f"; then mv "$f" "$f.disabled"; fi; done'
+            control/tools/node_modules/.bin/playwright install-deps chromium
+          fi
+          node control/tools/charlie-web-smoke.cjs "$url" "$SOURCE_SHA"
+          printf '### Charlie Had School — experimental preview\nCommit: %s\n\nPlayable: %s\n' "$SOURCE_SHA" "$url" >> "$GITHUB_STEP_SUMMARY"
