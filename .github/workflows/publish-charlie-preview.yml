@@ -83,7 +83,7 @@ jobs:
           if [ -f tests/charlie_superman_visual.gd ]; then
             timeout 90 "$g" --headless --path . --script res://tests/charlie_superman_visual.gd 2>&1 | tee "$RUNNER_TEMP/charlie-visual.log"
             if grep -E 'ERROR:|Parse Error:|FAIL:' "$RUNNER_TEMP/charlie-visual.log"; then exit 1; fi
-            grep -E '^OK: Charlie (approved rig SVG and eight dash directions|rig, eight dash directions, facing reversal, measured scale, idle and wind)$' "$RUNNER_TEMP/charlie-visual.log"
+            grep -E '^OK: Charlie (approved rig SVG and eight dash directions|rig, eight dash directions, facing reversal, measured scale, idle and wind|rig, eight exact dash directions, descent and gaze)$' "$RUNNER_TEMP/charlie-visual.log"
           fi
           stem="charlie-${SOURCE_SHA:0:12}"
           "$g" --headless --path . --export-release Web "build/web/$stem.html" 2>&1 | tee "$RUNNER_TEMP/export.log"
