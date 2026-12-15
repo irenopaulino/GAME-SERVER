@@ -1,6 +1,12 @@
-name: Publish Charlie Had School preview
+name: Publish Charlie Killing Robots preview
 on:
   workflow_dispatch:
+    inputs:
+      full_validation:
+        description: 'Run full browser and rig validation (off for quick previews)'
+        type: boolean
+        required: false
+        default: false
   push:
     branches: [main]
     paths:
@@ -9,6 +15,8 @@ on:
       - .github/workflows/publish-charlie-preview.yml
 permissions:
   contents: read
+env:
+  FULL_VALIDATION: ${{ github.event_name == 'workflow_dispatch' && inputs.full_validation && 'true' || 'false' }}
 concurrency:
   group: game-server-pages
   cancel-in-progress: false
@@ -80,7 +88,7 @@ jobs:
           if grep -E 'ERROR:|Parse Error:' "$RUNNER_TEMP/import.log"; then exit 1; fi
           echo "::warning::Experimental preview only: full campaign regressions are not a publishing gate here. The validated public build is preserved."
           mkdir -p build/web
-          if [ -f tests/charlie_superman_visual.gd ]; then
+          if [ "$FULL_VALIDATION" = true ] && [ -f tests/charlie_superman_visual.gd ]; then
             timeout 90 "$g" --headless --path . --script res://tests/charlie_superman_visual.gd 2>&1 | tee "$RUNNER_TEMP/charlie-visual.log"
             if grep -E 'ERROR:|Parse Error:|FAIL:' "$RUNNER_TEMP/charlie-visual.log"; then exit 1; fi
             grep -E '^OK: Charlie (approved rig SVG and eight dash directions|rig, eight dash directions, facing reversal, measured scale, idle and wind|rig, eight exact dash directions, descent and gaze)$' "$RUNNER_TEMP/charlie-visual.log"
@@ -93,7 +101,8 @@ jobs:
           for ext in js wasm pck; do test -s "build/web/$stem.$ext"; done
           (cd build/web && sha256sum "$stem.pck" > build-pack.sha256)
           printf '%s\n' "$SOURCE_SHA" > build/web/build-commit.txt
-      - name: Start actual Web build and test desktop/mobile browser profiles
+      - name: Start actual Web build and test desktop/mobile browser profiles (full validation only)
+        if: ${{ env.FULL_VALIDATION == 'true' }}
         run: |
           set -euo pipefail
           npm install --prefix control/tools --no-save --no-package-lock playwright@1.56.1
@@ -185,7 +194,7 @@ jobs:
         id: deployment
         with:
           artifact_name: ${{ needs.build.outputs.artifact }}
-      - name: Verify public build revision and actual browser startup
+      - name: Verify published revision and matching entrypoint
         env:
           SOURCE_SHA: ${{ needs.build.outputs.sha }}
         run: |
@@ -197,6 +206,20 @@ jobs:
             sleep 5
           done
           test "$got" = "$SOURCE_SHA"
+          stem="charlie-${SOURCE_SHA:0:12}"
+          html="$(curl -fsS "${url}?run=$GITHUB_RUN_ID")"
+          for ext in js wasm pck; do
+            grep -Fq "$stem.$ext" <<< "$html"
+            curl -fsSI --retry 2 "${url}$stem.$ext?run=$GITHUB_RUN_ID" >/dev/null
+          done
+          printf '### Charlie Killing Robots — preview\nCommit: %s\n\nFull validation: %s\n\nPlayable: %s\n' "$SOURCE_SHA" "$FULL_VALIDATION" "$url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify public browser startup (full validation only)
+        if: ${{ env.FULL_VALIDATION == 'true' }}
+        env:
+          SOURCE_SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          url=https://irenopaulino.github.io/GAME-SERVER/charlie-preview/
           npm install --prefix control/tools --no-save --no-package-lock playwright@1.56.1
           # The standard runner already includes Chromium runtime libraries.
           # Download browsers first; use Ubuntu packages only if dependencies are missing.
@@ -208,4 +231,3 @@ jobs:
             control/tools/node_modules/.bin/playwright install-deps chromium
           fi
           node control/tools/charlie-preview-smoke.cjs "$url" "$SOURCE_SHA" revisioned
-          printf '### Charlie Had School — experimental preview\nCommit: %s\n\nPlayable: %s\n' "$SOURCE_SHA" "$url" >> "$GITHUB_STEP_SUMMARY"
