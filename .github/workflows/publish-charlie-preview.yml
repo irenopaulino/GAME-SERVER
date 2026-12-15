@@ -108,7 +108,7 @@ jobs:
           fi
           python3 -m http.server 8080 --bind 127.0.0.1 --directory source/build/web > "$RUNNER_TEMP/web.log" 2>&1 &
           for i in {1..30}; do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
-          node control/tools/charlie-web-smoke.cjs http://127.0.0.1:8080/ "${{ steps.revision.outputs.sha }}" revisioned
+          node control/tools/charlie-preview-smoke.cjs http://127.0.0.1:8080/ "${{ steps.revision.outputs.sha }}" revisioned
       - name: Restore shared site and replace only Charlie
         run: |
           set -euo pipefail
@@ -207,5 +207,5 @@ jobs:
             sudo bash -c 'for f in /etc/apt/sources.list.d/*; do if [ -f "$f" ] && grep -q "packages.microsoft.com" "$f"; then mv "$f" "$f.disabled"; fi; done'
             control/tools/node_modules/.bin/playwright install-deps chromium
           fi
-          node control/tools/charlie-web-smoke.cjs "$url" "$SOURCE_SHA" revisioned
+          node control/tools/charlie-preview-smoke.cjs "$url" "$SOURCE_SHA" revisioned
           printf '### Charlie Had School — experimental preview\nCommit: %s\n\nPlayable: %s\n' "$SOURCE_SHA" "$url" >> "$GITHUB_STEP_SUMMARY"
