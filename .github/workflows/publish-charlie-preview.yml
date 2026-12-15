@@ -80,9 +80,18 @@ jobs:
           if grep -E 'ERROR:|Parse Error:' "$RUNNER_TEMP/import.log"; then exit 1; fi
           echo "::warning::Experimental preview only: full campaign regressions are not a publishing gate here. The validated public build is preserved."
           mkdir -p build/web
-          "$g" --headless --path . --export-release Web build/web/index.html 2>&1 | tee "$RUNNER_TEMP/export.log"
+          if [ -f tests/charlie_superman_visual.gd ]; then
+            timeout 90 "$g" --headless --path . --script res://tests/charlie_superman_visual.gd 2>&1 | tee "$RUNNER_TEMP/charlie-visual.log"
+            if grep -E 'ERROR:|Parse Error:|FAIL:' "$RUNNER_TEMP/charlie-visual.log"; then exit 1; fi
+            grep -F 'OK: Charlie approved rig SVG and eight dash directions' "$RUNNER_TEMP/charlie-visual.log"
+          fi
+          stem="charlie-${SOURCE_SHA:0:12}"
+          "$g" --headless --path . --export-release Web "build/web/$stem.html" 2>&1 | tee "$RUNNER_TEMP/export.log"
+          mv "build/web/$stem.html" build/web/index.html
           if grep -E 'ERROR:|Parse Error:|Export failed' "$RUNNER_TEMP/export.log"; then exit 1; fi
-          for f in index.html index.js index.wasm index.pck; do test -s "build/web/$f"; done
+          test -s build/web/index.html
+          for ext in js wasm pck; do test -s "build/web/$stem.$ext"; done
+          (cd build/web && sha256sum "$stem.pck" > build-pack.sha256)
           printf '%s\n' "$SOURCE_SHA" > build/web/build-commit.txt
       - name: Start actual Web build and test desktop/mobile browser profiles
         run: |
@@ -99,7 +108,7 @@ jobs:
           fi
           python3 -m http.server 8080 --bind 127.0.0.1 --directory source/build/web > "$RUNNER_TEMP/web.log" 2>&1 &
           for i in {1..30}; do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
-          node control/tools/charlie-web-smoke.cjs http://127.0.0.1:8080/ "${{ steps.revision.outputs.sha }}"
+          node control/tools/charlie-web-smoke.cjs http://127.0.0.1:8080/ "${{ steps.revision.outputs.sha }}" revisioned
       - name: Restore shared site and replace only Charlie
         run: |
           set -euo pipefail
@@ -156,7 +165,10 @@ jobs:
           mkdir site
           tar -xf package/artifact.tar -C site
           test "$(cat site/charlie-preview/build-commit.txt)" = "$SOURCE_SHA"
-          for f in index.html index.js index.wasm index.pck; do test -s "site/charlie-preview/$f"; done
+          stem="charlie-${SOURCE_SHA:0:12}"
+          test -s site/charlie-preview/index.html
+          for ext in js wasm pck; do test -s "site/charlie-preview/$stem.$ext"; done
+          (cd site/charlie-preview && sha256sum -c build-pack.sha256)
           gh auth setup-git
           git -C control fetch origin gh-pages
           git -C control worktree add --detach "$PWD/snapshot" FETCH_HEAD
@@ -195,5 +207,5 @@ jobs:
             sudo bash -c 'for f in /etc/apt/sources.list.d/*; do if [ -f "$f" ] && grep -q "packages.microsoft.com" "$f"; then mv "$f" "$f.disabled"; fi; done'
             control/tools/node_modules/.bin/playwright install-deps chromium
           fi
-          node control/tools/charlie-web-smoke.cjs "$url" "$SOURCE_SHA"
+          node control/tools/charlie-web-smoke.cjs "$url" "$SOURCE_SHA" revisioned
           printf '### Charlie Had School — experimental preview\nCommit: %s\n\nPlayable: %s\n' "$SOURCE_SHA" "$url" >> "$GITHUB_STEP_SUMMARY"
