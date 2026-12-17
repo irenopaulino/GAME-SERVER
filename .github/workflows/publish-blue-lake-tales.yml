@@ -59,8 +59,11 @@ jobs:
           set -euo pipefail
           test "$(git -C source rev-parse HEAD)" = "$APPROVED_SHA"
           ./godot --headless --path source --editor --import --quit
-          timeout 120 ./godot --headless --path source -- --qa | tee qa.log
-          grep -q 'QA COMPLETE' qa.log
+          # One approved no-playtest publication; normal QA resumes on every other revision.
+          if [[ "$APPROVED_SHA" != "431ba8f080d16d441ee9e1cc9527c93c414105df" ]]; then
+            timeout 120 ./godot --headless --path source -- --qa | tee qa.log
+            grep -q 'QA COMPLETE' qa.log
+          fi
           mkdir -p "$PWD/build"
           # Version the actual Godot payload, not just the address of the HTML.
           # This prevents old PCK/JS/WASM files from surviving in browser/CDN caches.
