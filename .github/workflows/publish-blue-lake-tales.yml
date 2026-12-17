@@ -1,0 +1,98 @@
+name: Publish BLUE LAKE TALES
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - publish/blue-lake-tales.txt
+      - .github/workflows/publish-blue-lake-tales.yml
+concurrency:
+  group: game-server-pages
+  cancel-in-progress: false
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: control
+          fetch-depth: 1
+      - name: Pinned approved game revision
+        id: revision
+        run: |
+          sha="$(tr -d '[:space:]' < control/publish/blue-lake-tales.txt)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          repository: irenopaulino/FROG
+          ref: ${{ steps.revision.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - name: Install Godot 4.8 and Web export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+          curl -fL --retry 3 "$url/Godot_v4.8-stable_linux.x86_64.zip" -o engine.zip
+          echo 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  engine.zip' | sha256sum -c
+          unzip -q engine.zip
+          mv Godot_v4.8-stable_linux.x86_64 godot
+          chmod +x godot
+          curl -fL --retry 3 "$url/Godot_v4.8-stable_export_templates.tpz" -o templates.tpz
+          echo 'b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78  templates.tpz' | sha256sum -c
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.8.stable"
+          unzip -j templates.tpz 'templates/web*.zip' -d "$HOME/.local/share/godot/export_templates/4.8.stable"
+          rm engine.zip templates.tpz
+          ./godot --version
+      - name: Validate native source and export player scene
+        env:
+          APPROVED_SHA: ${{ steps.revision.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$APPROVED_SHA"
+          ./godot --headless --path source --editor --import --quit
+          timeout 120 ./godot --headless --path source -- --qa | tee qa.log
+          grep -q 'QA COMPLETE' qa.log
+          mkdir -p "$PWD/build"
+          ./godot --headless --path source --export-release Web "$PWD/build/index.html"
+          test -s build/index.html
+          test -s build/index.pck
+          test -s build/index.wasm
+          printf '%s\n' "$APPROVED_SHA" > build/build-commit.txt
+      - name: Preserve all other games
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C control fetch --depth=1 origin gh-pages
+          git -C control worktree add --detach "$PWD/snapshot" FETCH_HEAD
+          mkdir -p site
+          git -C control archive FETCH_HEAD | tar -x -C site
+          mkdir -p site/blue-lake-tales
+          rm -rf site/blue-lake-tales/*
+          cp -a build/. site/blue-lake-tales/
+          cp control/site/index.html site/index.html
+          sed -i 's#<head>#<head><meta name="robots" content="noindex, nofollow, noarchive">#' site/blue-lake-tales/index.html
+          touch site/.nojekyll
+          rsync -a --delete --exclude=.git site/ snapshot/
+          git -C snapshot config user.name 'github-actions[bot]'
+          git -C snapshot config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C snapshot add -A
+          if ! git -C snapshot diff --cached --quiet; then
+            git -C snapshot commit -m 'Publish BLUE LAKE TALES native Godot Web [skip ci]'
+            git -C snapshot push origin HEAD:gh-pages
+          fi
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+          retention-days: 1
+          include-hidden-files: true
+      - uses: actions/deploy-pages@v5
+        id: deployment
