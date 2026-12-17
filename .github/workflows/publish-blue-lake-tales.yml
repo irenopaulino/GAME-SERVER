@@ -62,10 +62,14 @@ jobs:
           timeout 120 ./godot --headless --path source -- --qa | tee qa.log
           grep -q 'QA COMPLETE' qa.log
           mkdir -p "$PWD/build"
-          ./godot --headless --path source --export-release Web "$PWD/build/index.html"
-          test -s build/index.html
-          test -s build/index.pck
-          test -s build/index.wasm
+          # Version the actual Godot payload, not just the address of the HTML.
+          # This prevents old PCK/JS/WASM files from surviving in browser/CDN caches.
+          version="game-${APPROVED_SHA:0:12}"
+          ./godot --headless --path source --export-release Web "$PWD/build/$version.html"
+          test -s "build/$version.html"
+          test -s "build/$version.pck"
+          test -s "build/$version.wasm"
+          cp "build/$version.html" build/index.html
           printf '%s\n' "$APPROVED_SHA" > build/build-commit.txt
       - name: Preserve all other games
         shell: bash
@@ -79,7 +83,9 @@ jobs:
           rm -rf site/blue-lake-tales/*
           cp -a build/. site/blue-lake-tales/
           cp control/site/index.html site/index.html
-          sed -i 's#<head>#<head><meta name="robots" content="noindex, nofollow, noarchive">#' site/blue-lake-tales/index.html
+          for page in site/blue-lake-tales/*.html; do
+            sed -i 's#<head>#<head><meta name="robots" content="noindex, nofollow, noarchive">#' "$page"
+          done
           touch site/.nojekyll
           rsync -a --delete --exclude=.git site/ snapshot/
           git -C snapshot config user.name 'github-actions[bot]'
