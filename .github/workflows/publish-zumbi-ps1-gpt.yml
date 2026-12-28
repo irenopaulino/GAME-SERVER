@@ -1,0 +1,99 @@
+name: Publish Zumbi PS1 GPT
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-zumbi-ps1-gpt.yml]
+concurrency:
+  group: game-server-pages
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: irenopaulino/Zumbi-PS1
+          ref: 531271031cb277e8c361b8ca15ab20b81b2b21ef
+          path: source
+          persist-credentials: false
+      - name: Install Godot 4.6
+        run: |
+          set -euo pipefail
+          url=https://github.com/godotengine/godot-builds/releases/download/4.6-stable
+          curl -fL --retry 3 "$url/Godot_v4.6-stable_linux.x86_64.zip" -o engine.zip
+          echo '6bcc59dfd1d670e918c77eae06e82b9dc5699de13d353dc3a4b3b6b307b6dc06  engine.zip' | sha256sum -c
+          unzip -q engine.zip
+          mv Godot_v4.6-stable_linux.x86_64 godot
+          chmod +x godot
+          curl -fL --retry 3 "$url/Godot_v4.6-stable_export_templates.tpz" -o templates.tpz
+          echo '3b30ac8c1772f25f5dfa5f65922cab0a90e7b960176891237c5772515ebccc46  templates.tpz' | sha256sum -c
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.6.stable"
+          unzip -j templates.tpz 'templates/web*.zip' -d "$HOME/.local/share/godot/export_templates/4.6.stable"
+      - name: Export PS1 project
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/build"
+          ./godot --headless --path source/arte/ps1/godot --editor --import --quit
+          ./godot --headless --path source/arte/ps1/godot --script teste/gpt_regressao.gd
+          version=game-531271031cb2
+          ./godot --headless --path source/arte/ps1/godot --export-release Web "$PWD/build/$version.html"
+          test -s "build/$version.html"
+          test -s "build/$version.pck"
+          test -s "build/$version.wasm"
+          cp "build/$version.html" build/index.html
+          sed -i 's#<head>#<head><meta name="robots" content="noindex, nofollow, noarchive">#' build/*.html
+          git -C source rev-parse HEAD > build/build-commit.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: zumbi-ps1-gpt-build
+          path: build
+          retention-days: 1
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: control
+      - uses: actions/download-artifact@v7
+        with:
+          name: zumbi-ps1-gpt-build
+          path: build
+      - name: Preserve existing games and replace only Zumbi PS1 GPT
+        run: |
+          set -euo pipefail
+          test "$(cat build/build-commit.txt)" = "531271031cb277e8c361b8ca15ab20b81b2b21ef"
+          test -s build/index.html
+          git -C control fetch --depth=1 origin gh-pages
+          git -C control worktree add --detach "$PWD/snapshot" FETCH_HEAD
+          mkdir -p site
+          git -C control archive FETCH_HEAD | tar -x -C site
+          rm -rf site/zumbi-ps1-gpt
+          mkdir -p site/zumbi-ps1-gpt
+          cp -a build/. site/zumbi-ps1-gpt/
+          touch site/.nojekyll
+          rsync -a --delete --exclude=.git site/ snapshot/
+          git -C snapshot config user.name 'github-actions[bot]'
+          git -C snapshot config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C snapshot add -A
+          if ! git -C snapshot diff --cached --quiet; then
+            git -C snapshot commit -m 'Publish Zumbi PS1 GPT native Godot Web [skip ci]'
+            git -C snapshot push origin HEAD:gh-pages
+          fi
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+          retention-days: 1
+          include-hidden-files: true
+      - uses: actions/deploy-pages@v5
