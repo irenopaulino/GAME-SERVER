@@ -23,18 +23,18 @@ jobs:
           git -C control fetch --depth=1 origin gh-pages
           mkdir -p old build
           git -C control archive FETCH_HEAD zumbi-ps1-gpt | tar -x -C old
-          previous=game-4938256ba2ac
-          version=game-0b5cb2f1fd96
+          previous=game-0b5cb2f1fd96
+          version=game-a2a47b8c399c
           for f in old/zumbi-ps1-gpt/"$previous".*; do
             name=$(basename "$f")
             cp "$f" "build/$version${name#$previous}"
           done
-          gzip -dc control/builds/zumbi-ps1-gpt/camera-0b5cb2f1fd96.pck.gz > "build/$version.pck"
-          echo 'be78060cabc21a67fd907077dd5c2835a1166d6021aaaa8d00e323857c911663  build/game-0b5cb2f1fd96.pck' | sha256sum -c
-          sed -i "s/$previous/$version/g; s/2614808/2617128/g" "build/$version.html"
+          gzip -dc control/builds/zumbi-ps1-gpt/buttons-a2a47b8c399c.pck.gz > "build/$version.pck"
+          echo '4128e8e84ebe503c9a653204fe27a2a57d04152c665ba6c6b5d4450176f0d90b  build/game-a2a47b8c399c.pck' | sha256sum -c
+          sed -i "s/$previous/$version/g; s/2617128/2617528/g" "build/$version.html"
           cp "build/$version.html" build/index.html
           test -s "build/$version.wasm"
-          printf '%s\n' '0b5cb2f1fd96e5fb8caec0e98bd7ea546712d56d' > build/build-commit.txt
+          printf '%s\n' 'a2a47b8c399cae47a89578fe08d3920b7db65f56' > build/build-commit.txt
       - uses: actions/upload-artifact@v6
         with:
           name: zumbi-ps1-gpt-build
@@ -61,7 +61,7 @@ jobs:
       - name: Preserve existing games and replace only Zumbi PS1 GPT
         run: |
           set -euo pipefail
-          test "$(cat build/build-commit.txt)" = "0b5cb2f1fd96e5fb8caec0e98bd7ea546712d56d"
+          test "$(cat build/build-commit.txt)" = "a2a47b8c399cae47a89578fe08d3920b7db65f56"
           test -s build/index.html
           git -C control fetch --depth=1 origin gh-pages
           git -C control worktree add --detach "$PWD/snapshot" FETCH_HEAD
