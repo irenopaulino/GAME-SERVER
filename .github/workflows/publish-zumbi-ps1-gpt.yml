@@ -16,52 +16,46 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          path: control
-      - name: Assemble tested Godot 4.6 game pack with existing Web runtime
+          repository: irenopaulino/Zumbi-PS1
+          ref: 6d8bb6b0511eb83da72387cfc5f583a5910b5e27
+          path: source
+          persist-credentials: false
+      - name: Install Godot 4.6
         run: |
           set -euo pipefail
-          git -C control fetch --depth=1 origin gh-pages
-          mkdir -p old build
-          git -C control archive FETCH_HEAD zumbi-ps1-gpt | tar -x -C old
-          previous=game-056d268a26f6
-          version=game-8c6e418da131
-          for f in old/zumbi-ps1-gpt/"$previous".*; do
-            name=$(basename "$f")
-            cp "$f" "build/$version${name#$previous}"
-          done
-          gzip -dc control/builds/zumbi-ps1-gpt/fixed-8c6e418da131.pck.gz > "build/$version.pck"
-          echo 'bb9627f3780566c56ecd4093bdec8bae74813aeaf8cd3ef38295ad04cd1e9fdf  build/game-8c6e418da131.pck' | sha256sum -c
-          sed -i "s/$previous/$version/g; s/2618696/2618680/g" "build/$version.html"
-          cp "build/$version.html" build/index.html
+          url=https://github.com/godotengine/godot-builds/releases/download/4.6-stable
+          curl -fL --retry 3 "$url/Godot_v4.6-stable_linux.x86_64.zip" -o engine.zip
+          echo '6bcc59dfd1d670e918c77eae06e82b9dc5699de13d353dc3a4b3b6b307b6dc06  engine.zip' | sha256sum -c
+          unzip -q engine.zip
+          mv Godot_v4.6-stable_linux.x86_64 godot
+          chmod +x godot
+          curl -fL --retry 3 "$url/Godot_v4.6-stable_export_templates.tpz" -o templates.tpz
+          echo '3b30ac8c1772f25f5dfa5f65922cab0a90e7b960176891237c5772515ebccc46  templates.tpz' | sha256sum -c
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.6.stable"
+          unzip -j templates.tpz 'templates/web*.zip' -d "$HOME/.local/share/godot/export_templates/4.6.stable"
+      - name: Export PS1 project
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/build"
+          ./godot --headless --path source/arte/ps1/godot --editor --import --quit
+          commit=$(git -C source rev-parse HEAD)
+          version="game-${commit:0:12}"
+          ./godot --headless --path source/arte/ps1/godot --export-release Web "$PWD/build/$version.html"
+          test -s "build/$version.html"
+          test -s "build/$version.pck"
           test -s "build/$version.wasm"
-          printf '%s\n' '8c6e418da1310c80de4fd93ae42102c9956ed8ca' > build/build-commit.txt
+          cp "build/$version.html" build/index.html
+          sed -i 's#<head>#<head><meta name="robots" content="noindex, nofollow, noarchive">#' build/*.html
+          printf '%s\n' "$commit" > build/build-commit.txt
       - uses: actions/upload-artifact@v6
         with:
           name: zumbi-ps1-gpt-build
           path: build
           retention-days: 1
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          path: control
-      - uses: actions/download-artifact@v7
-        with:
-          name: zumbi-ps1-gpt-build
-          path: build
       - name: Preserve existing games and replace only Zumbi PS1 GPT
         run: |
           set -euo pipefail
-          test "$(cat build/build-commit.txt)" = "8c6e418da1310c80de4fd93ae42102c9956ed8ca"
+          test "$(cat build/build-commit.txt)" = "6d8bb6b0511eb83da72387cfc5f583a5910b5e27"
           test -s build/index.html
           git -C control fetch --depth=1 origin gh-pages
           git -C control worktree add --detach "$PWD/snapshot" FETCH_HEAD
