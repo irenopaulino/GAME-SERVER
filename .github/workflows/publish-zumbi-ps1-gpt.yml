@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: irenopaulino/Zumbi-PS1
-          ref: fc093d9d60eaf285bb391ae94dd5062ef997622c
+          ref: 7f37a78010908a304f951e68c1894dcf58f32c36
           path: source
           persist-credentials: false
       - name: Install Godot 4.6
@@ -60,7 +60,7 @@ jobs:
       - name: Preserve existing games and replace only Zumbi PS1 GPT
         run: |
           set -euo pipefail
-          test "$(cat build/build-commit.txt)" = "fc093d9d60eaf285bb391ae94dd5062ef997622c"
+          test "$(cat build/build-commit.txt)" = "7f37a78010908a304f951e68c1894dcf58f32c36"
           test -s build/index.html
           git -C control fetch --depth=1 origin gh-pages
           git -C control worktree add --detach "$PWD/snapshot" FETCH_HEAD
