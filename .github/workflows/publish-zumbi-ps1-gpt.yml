@@ -8,12 +8,17 @@ concurrency:
   group: game-server-pages
   cancel-in-progress: false
 permissions:
-  contents: read
+  contents: write
+  pages: write
+  id-token: write
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v6
+        with:
+          path: control
       - uses: actions/checkout@v6
         with:
           repository: irenopaulino/Zumbi-PS1
